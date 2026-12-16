@@ -55,7 +55,11 @@ export const showValue = (
   if (value === null) return "";
   if (typeof value === "boolean") return value ? text.yes : text.no;
   if (typeof value === "number") {
-    return value.toLocaleString(language, { maximumFractionDigits: 10 });
+    // Ungrouped like in Excel: employee number 5001 is not "5,001".
+    return value.toLocaleString(language, {
+      maximumFractionDigits: 10,
+      useGrouping: false,
+    });
   }
   if (field?.type === "date") return toDisplay(parseIsoDate(value)) || value;
   return (

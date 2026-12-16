@@ -526,30 +526,33 @@ export const DataImport: React.FC<DataImportProps> = ({
               data-active={id === active.id || undefined}
               data-tone={problem && "error"}
             >
-              <button
+              <Button
                 type="button"
-                className={classes.fileName}
+                variant="transparent"
+                size="sm"
+                icon={{
+                  data: problem ? ExclamationTriangleIcon : FileTextIcon,
+                }}
                 aria-pressed={id === active.id}
                 onClick={() => {
                   setActiveId(id);
                   setTarget(undefined);
                 }}
               >
-                {problem ? <ExclamationTriangleIcon /> : <FileTextIcon />}
-                <span>{file.name}</span>
-              </button>
-              <button
+                <span className={classes.fileName}>{file.name}</span>
+              </Button>
+              <Button
                 type="button"
-                className={uploadClasses.deleteIcon}
+                variant="transparent"
+                size="xs"
+                icon={{ data: Cross2Icon }}
                 aria-label={text.remove(file.name)}
                 onClick={() =>
                   setFiles((current) =>
                     current.filter((item) => item.id !== id),
                   )
                 }
-              >
-                <Cross2Icon />
-              </button>
+              />
             </div>
           ))}
           <Button
@@ -617,13 +620,15 @@ export const DataImport: React.FC<DataImportProps> = ({
                         showSheet(active.id, id);
                       }}
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="transparent"
+                      size="xs"
                       aria-pressed={id === shownSheet.id}
                       onClick={() => showSheet(active.id, id)}
                     >
                       {name}
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>

@@ -148,11 +148,17 @@ export const convertCell = (
       if (NO.has(name)) value = false;
       break;
     case "choice":
-      // First as written: A+ and A- are the same word once normalized.
+      // First as written: normalized, A+ and A- are the same word and € and $ are both empty.
       value = (
-        options.find(({ value, label }) => value === text || label === text) ??
         options.find(({ value, label, aliases = [] }) =>
-          [value, label, ...aliases].some((known) => normalize(known) === name),
+          [value, label, ...aliases].includes(text),
+        ) ??
+        options.find(
+          ({ value, label, aliases = [] }) =>
+            name &&
+            [value, label, ...aliases].some(
+              (known) => normalize(known) === name,
+            ),
         )
       )?.value;
       break;

@@ -106,6 +106,19 @@ describe("convertCell, other types", () => {
     expect(convert("?", field).problem).toBe("choice");
   });
 
+  it("tells apart choices written as symbols", () => {
+    const field: Partial<DataImportField> = {
+      type: "choice",
+      options: [
+        { value: "EUR", aliases: ["€"] },
+        { value: "USD", aliases: ["$"] },
+      ],
+    };
+    expect(convert("$", field).value).toBe("USD");
+    expect(convert("€", field).value).toBe("EUR");
+    expect(convert("£", field).problem).toBe("choice");
+  });
+
   it("keeps text as written", () => {
     expect(convert("00042")).toEqual({ value: "00042" });
     expect(convert(3331234567)).toEqual({ value: "3331234567" });
