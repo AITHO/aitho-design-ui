@@ -1,0 +1,163 @@
+import { isValidYmd, toIsoDate } from "../DatePicker/dateUtils";
+import type { DataImportField, DataImportValue } from "./DataImport";
+import type { RawCell } from "./readTables";
+
+export type ValueProblem =
+  | "required"
+  | "number"
+  | "date"
+  | "boolean"
+  | "choice"
+  | "cell";
+
+type DecimalMark = "," | ".";
+
+/** How a column writes its values, read from the values that leave no doubt. */
+export interface ColumnStyle {
+  decimal: DecimalMark;
+  dayFirst: boolean;
+}
+
+/** Lowercase words without accents and punctuation, so that "Cod. Fiscale" is "cod fiscale". */
+export const normalize = (value: RawCell | undefined) =>
+  String(value ?? "")
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const YES = new Set(["si", "s", "yes", "y", "true", "vero", "x", "1"]);
+const NO = new Set(["no", "n", "false", "falso", "0"]);
+
+// Currency, percent, spaces and the Swiss thousands mark; (12) and 12- are negative.
+const cleanNumber = (text: string) =>
+  text
+    .replace(/\p{Sc}|\bEUR\b|\bCHF\b|\bUSD\b|[%\s'’]/gu, "")
+    .replace(/^\((.+)\)$/, "-$1")
+    .replace(/^(.+)-$/, "-$1");
+
+/** The decimal mark of a number, or undefined when 1.234 could be read both ways. */
+const decimalMarkOf = (number: string): DecimalMark | undefined => {
+  const marks = (number.match(/[.,]/g) ?? []) as DecimalMark[];
+  if (marks.length === 0) return undefined;
+  const last = marks[marks.length - 1];
+  if (marks.length > 1) {
+    const thousands = marks[0] === last;
+    if (!thousands) return last;
+    return last === "," ? "." : ",";
+  }
+  return /^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(number) ? undefined : last;
+};
+
+const parseNumber = (text: string, fallback: DecimalMark) => {
+  const time = /^(-?)(\d+):([0-5]\d)$/.exec(text.trim());
+  if (time) {
+    const hours = Number(time[2]) + Number(time[3]) / 60;
+    return time[1] ? -hours : hours;
+  }
+  const number = cleanNumber(text);
+  const decimal = decimalMarkOf(number) ?? fallback;
+  const digits = number.replace(/^[+-]/, "");
+  const pattern =
+    decimal === ","
+      ? /^(\d+|\d{1,3}(\.\d{3})+)?(,\d+)?$/
+      : /^(\d+|\d{1,3}(,\d{3})+)?(\.\d+)?$/;
+  if (!digits || !pattern.test(digits)) return undefined;
+  return Number(
+    number.replace(decimal === "," ? /\./g : /,/g, "").replace(",", "."),
+  );
+};
+
+const TIME = String.raw`(?:[ T]+\d{1,2}[:.]\d{2}.*)?$`;
+const YEAR_FIRST = new RegExp(
+  String.raw`^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})${TIME}`,
+);
+const YEAR_LAST = new RegExp(
+  String.raw`^(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4}|\d{2})${TIME}`,
+);
+
+const parseDate = (text: string, dayFirst: boolean) => {
+  let y: string, m: string, d: string;
+  const iso = YEAR_FIRST.exec(text);
+  const typed = YEAR_LAST.exec(text);
+  if (iso) [, y, m, d] = iso;
+  else if (typed && dayFirst) [, d, m, y] = typed;
+  else if (typed) [, m, d, y] = typed;
+  else return undefined;
+  let year = Number(y);
+  // Like Excel: 29 is 2029, 30 is 1930.
+  if (y.length === 2) year += year < 30 ? 2000 : 1900;
+  const day = { y: year, m: Number(m) - 1, d: Number(d) };
+  return isValidYmd(day) ? toIsoDate(day) : undefined;
+};
+
+/** Reads the style of a column; `fallback` is used when no value settles it. */
+export const styleOf = (
+  values: RawCell[],
+  fallback: ColumnStyle,
+): ColumnStyle => {
+  const style = { ...fallback };
+  for (const value of values) {
+    const mark = typeof value === "string" && decimalMarkOf(cleanNumber(value));
+    if (mark) {
+      style.decimal = mark;
+      break;
+    }
+  }
+  for (const value of values) {
+    const date = YEAR_LAST.exec(String(value ?? ""));
+    if (date && Number(date[1]) > 12 !== Number(date[2]) > 12) {
+      style.dayFirst = Number(date[1]) > 12;
+      break;
+    }
+  }
+  return style;
+};
+
+/** Converts a cell to the type of its field. */
+export const convertCell = (
+  raw: RawCell,
+  { type, required, options = [] }: DataImportField,
+  { decimal, dayFirst }: ColumnStyle,
+): { value: DataImportValue; problem?: ValueProblem } => {
+  // A dash is how many reports write "nothing".
+  if (raw === null || /^[-–—]+$/.test(String(raw))) {
+    return { value: null, problem: required ? "required" : undefined };
+  }
+  const text = String(raw);
+  // Punctuation only, such as "?", leaves no words to compare.
+  const name = normalize(raw) || text;
+  // An Excel formula that failed, such as #N/A or #REF!.
+  if (/^#[\p{Lu}\d/]+[!?]?$/u.test(text) && /[!?]$|^#N/.test(text)) {
+    return { value: null, problem: "cell" };
+  }
+
+  let value: DataImportValue | undefined;
+  switch (type) {
+    case "number":
+      value = typeof raw === "string" ? parseNumber(raw, decimal) : undefined;
+      if (typeof raw === "number") value = raw;
+      break;
+    case "date":
+      value = parseDate(text, dayFirst);
+      break;
+    case "boolean":
+      if (YES.has(name)) value = true;
+      if (NO.has(name)) value = false;
+      break;
+    case "choice":
+      // First as written: A+ and A- are the same word once normalized.
+      value = (
+        options.find(({ value, label }) => value === text || label === text) ??
+        options.find(({ value, label, aliases = [] }) =>
+          [value, label, ...aliases].some((known) => normalize(known) === name),
+        )
+      )?.value;
+      break;
+    default:
+      return { value: text };
+  }
+  return value === undefined ? { value: null, problem: type } : { value };
+};

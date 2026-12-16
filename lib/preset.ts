@@ -7,6 +7,7 @@ import { buttonRecipe } from "./components/Button/Button.recipe";
 import { checkboxRecipe } from "./components/Checkbox/Checkbox.recipe";
 import { codeBlockRecipe } from "./components/CodeBlock/CodeBlock.recipe";
 import { colorPickerRecipe } from "./components/ColorPicker/ColorPicker.recipe";
+import { dataImportRecipe } from "./components/DataImport/DataImport.recipe";
 import { datePickerRecipe } from "./components/DatePicker/DatePicker.recipe";
 import { datePickerMonthRecipe } from "./components/DatePickerMonth/DatePickerMonth.recipe";
 import { datePickerYearRecipe } from "./components/DatePickerYear/DatePickerYear.recipe";
@@ -50,6 +51,7 @@ export const preset = definePreset({
       checkbox: checkboxRecipe,
       codeBlock: codeBlockRecipe,
       colorPicker: colorPickerRecipe,
+      dataImport: dataImportRecipe,
       datePicker: datePickerRecipe,
       datePickerMonth: datePickerMonthRecipe,
       datePickerYear: datePickerYearRecipe,
@@ -92,6 +94,7 @@ export const preset = definePreset({
       checkbox: ["*"],
       codeBlock: ["*"],
       colorPicker: ["*"],
+      dataImport: ["*"],
       datePicker: ["*"],
       timePicker: ["*"],
       datePickerMonth: ["*"],

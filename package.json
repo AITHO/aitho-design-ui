@@ -70,9 +70,13 @@
   "peerDependencies": {
     "react": "^18 || ^19",
     "react-dom": "^18 || ^19",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "@e965/xlsx": "^0.20.3"
   },
   "peerDependenciesMeta": {
+    "@e965/xlsx": {
+      "optional": true
+    },
     "pdfjs-dist": {
       "optional": true
     }
@@ -99,6 +103,7 @@
     "@chromatic-com/storybook": "^5.1.1",
     "@commitlint/cli": "^20.5.0",
     "@commitlint/config-conventional": "^20.5.0",
+    "@e965/xlsx": "0.20.3",
     "@eslint/compat": "^2.0.3",
     "@eslint/js": "^9.39.2",
     "@pandacss/dev": "^1.12.2",
