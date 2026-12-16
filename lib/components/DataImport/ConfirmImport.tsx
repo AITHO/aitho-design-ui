@@ -44,7 +44,8 @@ export const ConfirmImport: React.FC<ConfirmImportProps> = ({
   const groups = new Map<string, { names: string[]; sheets: SheetState[] }>();
   for (const { file, sheet } of sheets) {
     if (!rows.some(({ sheetId }) => sheetId === sheet.id)) continue;
-    const key = headersOf(sheet) + JSON.stringify(sheet.mapping.columns);
+    const key =
+      (headersOf(sheet) ?? sheet.id) + JSON.stringify(sheet.mapping.columns);
     const group = groups.get(key) ?? { names: [], sheets: [] };
     group.names.push([file, sheet.name].filter(Boolean).join(", "));
     group.sheets.push(sheet);

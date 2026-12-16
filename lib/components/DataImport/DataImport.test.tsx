@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DataImport,
   type DataImportField,
@@ -36,6 +36,18 @@ const renderImport = (props: Partial<DataImportProps> = {}) =>
   );
 
 const csv = (name: string, content: string) => new File([content], name);
+
+const xlsx = (name: string, rows: (string | number)[][]) => {
+  const book = utils.book_new();
+  utils.book_append_sheet(book, utils.aoa_to_sheet(rows), "Sheet");
+  return new File([write(book, { type: "array" }) as ArrayBuffer], name);
+};
+
+const correct = (name: string, value: string) => {
+  const cell = screen.getByRole("textbox", { name });
+  fireEvent.change(cell, { target: { value } });
+  fireEvent.blur(cell);
+};
 
 const addFiles = (...files: File[]) =>
   fireEvent.change(screen.getByTestId("data-import-input"), {
@@ -75,6 +87,10 @@ describe("DataImport", () => {
   beforeEach(() => {
     onImport.mockReset();
     Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("shows the rows of several files and imports them together", async () => {
@@ -151,6 +167,26 @@ describe("DataImport", () => {
     expect(await importButton("Import 2 rows")).toBeEnabled();
   });
 
+  it("asks for the columns of each file without a header, and shows them apart", async () => {
+    renderImport();
+    addFiles(csv("a.csv", "1;Anna\n2;Eva"), csv("b.csv", "Luca;3"));
+    await importButton("Import 0 rows");
+    choose("Column A", "Code");
+    choose("Column B", "Name");
+    expect(
+      screen.getByText("In b.csv, choose the column for: Code, Name"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    choose("Column A", "Code");
+    choose("Column B", "Name");
+    fireEvent.click(await importButton("Import 3 rows"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      /a\.csv.*1.*b\.csv.*Luca/,
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("a.csv · b.csv");
+  });
+
   it("brings to the file that misses a column", async () => {
     renderImport();
     addFiles(csv("a.csv", "Code;Name\n1;Anna"), csv("b.csv", "Code\n2"));
@@ -185,6 +221,17 @@ describe("DataImport", () => {
     expect(importedValues()).toEqual([
       { code: "1", name: "Anna", hours: 5, contract: null },
     ]);
+  });
+
+  it("leaves a correction on its column when the field moves to another one", async () => {
+    renderImport();
+    addFiles(csv("a.csv", "Code;Name;Hours;Notes\n1;Anna;many;5"));
+    await importButton("Import 0 rows");
+    correct("Hours, row 2", "7");
+    choose("Column D", "Hours (now in C)");
+    await confirmImport("Import 1 row");
+    await screen.findByText("1 row imported.");
+    expect(importedValues()?.map(({ hours }) => hours)).toEqual([5]);
   });
 
   it("takes the column names from the row the person clicks", async () => {
@@ -274,6 +321,77 @@ describe("DataImport", () => {
       "PART",
       "FULL",
     ]);
+  });
+
+  it("writes a number to correct the way it reads the correction", async () => {
+    const limited = fields.map((field) => ({
+      ...field,
+      validate: (value: unknown) => (value === 1.234 ? "Not this" : undefined),
+    }));
+    renderImport({ fields: limited, lang: "it" });
+    addFiles(
+      xlsx("a.xlsx", [
+        ["Code", "Name", "Hours"],
+        ["1", "Anna", 1.234],
+      ]),
+    );
+    await importButton("Importa 0 righe");
+    const hours = screen.getByRole("textbox", { name: "Hours, riga 2" });
+    expect(hours).toHaveValue("1,234");
+    fireEvent.change(hours, { target: { value: "1,235" } });
+    fireEvent.blur(hours);
+    await confirmImport("Importa 1 riga");
+    await waitFor(() => expect(importedValues()?.[0].hours).toBe(1.235));
+  });
+
+  it("reads a correction as the person writes, and shows how it was read", async () => {
+    renderImport({
+      fields: [...fields, { key: "day", label: "Day", type: "date" }],
+    });
+    // The file writes the month first.
+    addFiles(csv("a.csv", "Code;Name;Day\n1;Anna;10/31/2026\n2;Luca;soon"));
+    await importButton("Import 1 row");
+    expect(screen.getByRole("cell", { name: "31/10/2026" })).toBeVisible();
+    correct("Day, row 3", "5.3.26");
+    expect(screen.getByRole("textbox", { name: "Day, row 3" })).toHaveValue(
+      "05/03/2026",
+    );
+    await confirmImport("Import 2 rows");
+    await screen.findByText("2 rows imported.");
+    expect(importedValues()?.map(({ day }) => day)).toEqual([
+      "2026-10-31",
+      "2026-03-05",
+    ]);
+  });
+
+  it("keeps on its row the correction of an option the app refused", async () => {
+    onImport.mockImplementationOnce((rows) => [
+      { rowId: rows[0].id, field: "contract", message: "Not for Anna" },
+    ]);
+    renderImport();
+    addFiles(csv("a.csv", "Code;Name;Contract\n1;Anna;FT\n2;Luca;FT"));
+    await importButton("Import 0 rows");
+    choose("Contract, row 2", "Full time");
+    await confirmImport("Import 2 rows");
+    expect(await screen.findByText("Not for Anna")).toBeInTheDocument();
+    const contractOf = (row: number) =>
+      screen.getByRole("combobox", { name: `Contract, row ${row}` });
+    choose("Contract, row 2", "Part time");
+    expect(contractOf(2)).toHaveTextContent("Part time");
+    expect(contractOf(3)).toHaveTextContent("Full time");
+    choose("Contract, row 2", "Full time");
+    expect(contractOf(2)).toHaveTextContent("Full time");
+  });
+
+  it("says what is wrong with an option to who can't see it", async () => {
+    renderImport();
+    addFiles(csv("a.csv", "Code;Name;Contract\n1;Anna;FT"));
+    await importButton("Import 0 rows");
+    const contract = screen.getByRole("combobox", { name: "Contract, row 2" });
+    expect(contract).toBeInvalid();
+    expect(contract).toHaveAccessibleDescription(/.+/);
+    choose("Contract, row 2", "Full time");
+    expect(contract).toBeValid();
   });
 
   it("lets the person change a correction", async () => {
@@ -500,6 +618,42 @@ describe("DataImport", () => {
     expect(importedValues()?.map(({ code }) => code)).toEqual(["9", "3"]);
   });
 
+  it("keeps to correct the rows refused at every attempt", async () => {
+    const refuse = (index: number, message: string) =>
+      onImport.mockImplementationOnce((rows) => [
+        { rowId: rows[index].id, field: "code", message },
+      ]);
+    refuse(0, "Already used");
+    renderImport();
+    addFiles(csv("a.csv", "Code;Name\n1;Anna\n2;Luca\n3;Marco"));
+    await confirmImport("Import 3 rows");
+    refuse(0, "Not valid");
+    await confirmImport("Import 2 rows");
+    expect(await screen.findByText("Not valid")).toBeInTheDocument();
+    expect(screen.getByText("Already used")).toBeInTheDocument();
+    expect(await importButton("Import 1 row")).toBeEnabled();
+  });
+
+  it("saves once when the person confirms with a double click", async () => {
+    // The dialog stays on the page while it fades out.
+    const styles = window.getComputedStyle;
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element) => {
+      const state = element.getAttribute("data-state");
+      return Object.assign(styles(element), { animationName: `fade-${state}` });
+    });
+    onImport.mockReturnValue(new Promise(() => undefined));
+    renderImport();
+    addFiles(csv("a.csv", "Code;Name\n1;Anna"));
+    fireEvent.click(await importButton("Import 1 row"));
+    const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Import 1 row",
+    });
+    fireEvent.click(confirm);
+    expect(confirm).toBeInTheDocument();
+    fireEvent.click(confirm);
+    expect(onImport).toHaveBeenCalledOnce();
+  });
+
   it("keeps the rows when saving fails, and locks while it saves", async () => {
     let fail!: (reason: Error) => void;
     onImport.mockImplementationOnce(
@@ -538,6 +692,47 @@ describe("DataImport", () => {
     await importButton("Import 0 rows");
     fireEvent.click(screen.getByRole("checkbox", { name: "Import row 2" }));
     expect(screen.getByRole("cell", { name: "31/02/2026" })).toBeVisible();
+  });
+
+  it("lets the person write only the date, without the note beside it", async () => {
+    renderImport({
+      fields: [...fields, { key: "day", label: "Day", type: "date" }],
+    });
+    addFiles(csv("a.csv", "Code;Name;Day\n1;Anna;2026-10-31 (draft)"));
+    await importButton("Import 0 rows");
+    expect(screen.getByRole("textbox", { name: "Day, row 2" })).toHaveValue(
+      "2026-10-31 (draft)",
+    );
+    correct("Day, row 2", "31/10/2026");
+    expect(await importButton("Import 1 row")).toBeEnabled();
+  });
+
+  it("keeps a correction when its row scrolls away", async () => {
+    renderImport();
+    const lines = Array.from({ length: 300 }, (_, i) => `${i};N;1`);
+    lines[0] = "0;N;many";
+    addFiles(csv("a.csv", ["Code;Name;Hours", ...lines].join("\n")));
+    const hours = await screen.findByRole("textbox", { name: "Hours, row 2" });
+    fireEvent.change(hours, { target: { value: "7" } });
+    fireEvent.scroll(screen.getByRole("table").parentElement!, {
+      target: { scrollTop: 5000 },
+    });
+    expect(hours).not.toBeInTheDocument();
+    expect(await importButton("Import 300 rows")).toBeEnabled();
+  });
+
+  it("shows the next file from its first row", async () => {
+    renderImport();
+    const lines = Array.from({ length: 300 }, (_, i) => `${i};N;1`);
+    lines[250] = "250;N;many";
+    addFiles(
+      csv("a.csv", ["Code;Name;Hours", ...lines].join("\n")),
+      csv("b.csv", "Code;Name\n1;Anna"),
+    );
+    await importButton("Import 300 rows");
+    fireEvent.click(screen.getByRole("button", { name: "Go to the next one" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.csv" }));
+    expect(screen.getByRole("cell", { name: "Anna" })).toBeInTheDocument();
   });
 
   it("goes from one problem to the next, across rows and files", async () => {

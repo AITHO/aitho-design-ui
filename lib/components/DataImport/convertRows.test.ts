@@ -21,6 +21,7 @@ describe("convertCell, numbers", () => {
     ["1,234.56", 1234.56],
     ["1.234.567", 1234567],
     ["1'234.50", 1234.5],
+    ["1 234 567,5", 1234567.5],
     ["€ 1.200,00", 1200],
     ["50 %", 50],
     ["(12,5)", -12.5],
@@ -42,12 +43,33 @@ describe("convertCell, numbers", () => {
     });
   });
 
-  it.each(["abc", "12 ore", "1.23.4", "1,2,3", "€", true])(
-    "refuses %s",
-    (raw) => {
-      expect(convert(raw, { type: "number" }).problem).toBe("number");
-    },
-  );
+  it("does not take the dots of a note as the style of the column", () => {
+    expect(styleOf(["ca. 5", "n.d.", "1.234"], IT)).toEqual(IT);
+    expect(styleOf(["n.d.", "1.234"], EN)).toEqual(EN);
+  });
+
+  it("follows most of the column, not its first value", () => {
+    const column = ["10.50", "1.234,50", "2.000", "3.000,00", "7,25"];
+    expect(styleOf(column, EN).decimal).toBe(",");
+    expect(styleOf(["10.50", "7,25"], IT).decimal).toBe(",");
+  });
+
+  it.each([
+    "abc",
+    "12 ore",
+    "1.23.4",
+    "1,2,3",
+    "€",
+    "8 30",
+    "1 2345",
+    "12€50",
+    "7'30",
+    "8,5 100",
+    "5%10",
+    true,
+  ])("refuses %s", (raw) => {
+    expect(convert(raw, { type: "number" }).problem).toBe("number");
+  });
 });
 
 describe("convertCell, dates", () => {
@@ -70,9 +92,24 @@ describe("convertCell, dates", () => {
     );
   });
 
-  it.each(["31/02/2026", "soon", 12, "10/2026"])("refuses %s", (raw) => {
-    expect(convert(raw, { type: "date" }).problem).toBe("date");
+  it("reads the day first when most of the column does", () => {
+    const column = ["01/02/2026", "05/13/2026", "25/12/2026", "30/11/2026"];
+    const style = styleOf(column, EN);
+    const read = column.map((raw) => convert(raw, { type: "date" }, style));
+    expect(read.map(({ value }) => value)).toEqual([
+      "2026-02-01",
+      null,
+      "2026-12-25",
+      "2026-11-30",
+    ]);
   });
+
+  it.each(["31/02/2026", "soon", 12, "10/2026", "2026-11", 202611, "2026111"])(
+    "refuses %s",
+    (raw) => {
+      expect(convert(raw, { type: "date" }).problem).toBe("date");
+    },
+  );
 });
 
 describe("convertCell, other types", () => {
@@ -105,6 +142,14 @@ describe("convertCell, other types", () => {
     expect(convert("A-", field).value).toBe("A-");
     expect(convert("?", field).problem).toBe("choice");
   });
+
+  it.each(["A", "a-", "A–", "-10"])(
+    "does not take %s for another option",
+    (raw) => {
+      const options = [{ value: "A+" }, { value: "A-" }, { value: "10" }];
+      expect(convert(raw, { type: "choice", options }).problem).toBe("choice");
+    },
+  );
 
   it("tells apart choices written as symbols", () => {
     const field: Partial<DataImportField> = {

@@ -12,7 +12,7 @@ import {
   type ColumnStyle,
 } from "./convertRows";
 import type { Mapping } from "./matchColumns";
-import { type RawCell, type RawTable } from "./readTables";
+import { isFilled, type RawCell, type RawTable } from "./readTables";
 import type { DataImportText } from "./text";
 
 export interface SheetState extends RawTable {
@@ -42,8 +42,11 @@ export interface ImportRow extends Omit<DataImportRow, "values"> {
 /** Corrections typed by the person, by `fixKey`. */
 export type Fixes = Partial<Record<string, string>>;
 
-export const headersOf = ({ rows, mapping }: SheetState) =>
-  JSON.stringify(rows[mapping.headerRow] ?? null);
+/** The names of the columns, to tell the sheets made alike; none without a header row. */
+export const headersOf = ({ rows, mapping }: SheetState) => {
+  const headers = rows[mapping.headerRow];
+  return isFilled(headers) ? JSON.stringify(headers) : undefined;
+};
 
 /** A value as the person reads it. */
 export const showValue = (
@@ -67,6 +70,12 @@ export const showValue = (
   );
 };
 
+/** How `showValue` writes numbers and dates, and so how a correction is read. */
+export const styleIn = (language: "en" | "it"): ColumnStyle => ({
+  decimal: language === "it" ? "," : ".",
+  dayFirst: true,
+});
+
 export const missingFields = (fields: DataImportField[], sheet: SheetState) =>
   fields.filter(
     ({ key, required }) => required && !(key in sheet.mapping.columns),
@@ -84,6 +93,7 @@ const toCell = (
   rowKey: string,
   field: DataImportField,
   style: ColumnStyle,
+  typedStyle: ColumnStyle,
   fixes: Fixes,
   text: DataImportText,
 ): ImportCell => {
@@ -92,14 +102,16 @@ const toCell = (
   const isUnknownOption =
     field.type === "choice" &&
     convertCell(raw, field, style).problem === "choice";
-  const fixKey = isUnknownOption ? valueKey : rowKey;
-  const fixed = fixes[rowKey] ?? fixes[fixKey];
-  const current = fixed === undefined ? raw : fixed.trim() || null;
-  const { value, problem } = convertCell(current, field, style);
+  const fixKey = isUnknownOption && !(rowKey in fixes) ? valueKey : rowKey;
+  const fixed = fixes[fixKey];
+  const { value, problem } =
+    fixed === undefined
+      ? convertCell(raw, field, style)
+      : convertCell(fixed.trim() || null, field, typedStyle);
   const refusal = value === null ? undefined : field.validate?.(value);
   return {
     original: raw,
-    raw: current,
+    raw: fixed === undefined ? raw : fixed.trim() || null,
     value,
     fixKey,
     problem: problem ? text.valueProblem[problem] : refusal,
@@ -113,9 +125,10 @@ export const rowsOf = (
   fields: DataImportField[],
   fixes: Fixes,
   refused: DataImportProblem[],
-  style: ColumnStyle,
+  language: "en" | "it",
   text: DataImportText,
 ): ImportRow[] => {
+  const typedStyle = styleIn(language);
   const { headerRow, columns } = sheet.mapping;
   const body = sheet.rows.slice(headerRow + 1);
   const matched = fields
@@ -123,7 +136,7 @@ export const rowsOf = (
     .map((field) => {
       const column = columns[field.key];
       const values = body.map((row) => row[column] ?? null);
-      return { field, values, style: styleOf(values, style) };
+      return { field, column, values, style: styleOf(values, typedStyle) };
     });
 
   const refusedByRow = new Map<string, DataImportProblem[]>();
@@ -139,9 +152,11 @@ export const rowsOf = (
     const id = rowIdOf(sheet, line);
     const answers = refusedByRow.get(id) ?? [];
     const cells: Record<string, ImportCell> = {};
-    for (const { field, values, style } of matched) {
-      const key = `${id}:${field.key}`;
-      const cell = toCell(values[index], key, field, style, fixes, text);
+    for (const { field, column, values, style } of matched) {
+      // With the column: a correction belongs to the cell it was typed in.
+      const key = `${id}:${column}:${field.key}`;
+      const raw = values[index];
+      const cell = toCell(raw, key, field, style, typedStyle, fixes, text);
       const answer = answers.find((problem) => problem.field === field.key);
       // An option the app refused is corrected on its own row only.
       cells[field.key] = answer

@@ -1,4 +1,4 @@
-import { utils, write, type BookType, type WorkSheet } from "@e965/xlsx";
+import { CFB, utils, write, type BookType, type WorkSheet } from "@e965/xlsx";
 import { describe, expect, it } from "vitest";
 import { ReadError, readTables, type RawCell } from "./readTables";
 
@@ -48,6 +48,20 @@ describe("readTables, text files", () => {
     ]);
   });
 
+  it("reads aligned text under a title, also a column without values", async () => {
+    const rows = await readRows(
+      "Report of October 2026\n\nCode    Name          Hours    Notes\n00012   Anna; Rossi   8,5\n00013                 7\n00014",
+    );
+    expect(rows).toEqual([
+      ["Report of October 2026"],
+      [null],
+      ["Code", "Name", "Hours", "Notes"],
+      ["00012", "Anna; Rossi", "8,5", null],
+      ["00013", null, "7", null],
+      ["00014"],
+    ]);
+  });
+
   it("keeps an empty cell in its place in aligned text", async () => {
     const rows = await readRows(
       "Name          City      Hours\nAnna Russo              8\nLuca Verdi    Roma      7",
@@ -56,16 +70,130 @@ describe("readTables, text files", () => {
   });
 
   it("reads quoted cells with delimiters, quotes and new lines inside", async () => {
-    expect(await readRows('a;b\n"one; ""two""\nthree";4')).toEqual([
+    expect(await readRows('a;b\n"one; ""two""\nthree" ;4')).toEqual([
       ["a", "b"],
       ['one; "two"\nthree', "4"],
     ]);
+  });
+
+  it("skips the lines drawn between the rows, not the ones inside a quoted cell", async () => {
+    expect(
+      await readRows('Name;Notes\n-----\nAnna;"first\n-----\nlast"\n====='),
+    ).toEqual([["Name", "Notes"], [], ["Anna", "first\n-----\nlast"]]);
   });
 
   it("reads one value per line", async () => {
     expect(await readRows("Anna Russo\nLuca Verdi")).toEqual([
       ["Anna Russo"],
       ["Luca Verdi"],
+    ]);
+  });
+
+  it.each([
+    ["decimals", "Hours\n8,5\n7,25", [["Hours"], ["8,5"], ["7,25"]]],
+    ["names", "Name\nRossi, Mario", [["Name"], ["Rossi, Mario"]]],
+    [
+      "two blanks",
+      "Name\nLuca\nMaria  Verdi",
+      [["Name"], ["Luca"], ["Maria  Verdi"]],
+    ],
+    ["a name in two parts", "Name\nMaria  Verdi", [["Name"], ["Maria  Verdi"]]],
+  ])("does not split a single column of %s", async (_, content, expected) => {
+    expect(await readRows(content)).toEqual(expected);
+  });
+
+  it("finds semicolons also when the last cells are missing", async () => {
+    const rows = await readRows(
+      "Code;Hours;Notes\n1;8,5;ok\n2;7,5\n3;6,5\n4;2,5",
+    );
+    expect(rows.slice(0, 3)).toEqual([
+      ["Code", "Hours", "Notes"],
+      ["1", "8,5", "ok"],
+      ["2", "7,5"],
+    ]);
+  });
+
+  it("splits at the commas under a title and with two blanks in a note", async () => {
+    expect(
+      await readRows(
+        "Report\nCode,Name,Notes\n1,Anna,ok\n2,Luca,moved to  Rome",
+      ),
+    ).toEqual([
+      ["Report"],
+      ["Code", "Name", "Notes"],
+      ["1", "Anna", "ok"],
+      ["2", "Luca", "moved to  Rome"],
+    ]);
+  });
+
+  it.each([
+    [
+      "Code, Name\n1, Anna\n2, Luca",
+      [
+        ["Code", "Name"],
+        ["1", "Anna"],
+        ["2", "Luca"],
+      ],
+    ],
+    [
+      "Name, City, Team\nAnna, Roma, Web",
+      [
+        ["Name", "City", "Team"],
+        ["Anna", "Roma", "Web"],
+      ],
+    ],
+  ])(
+    "splits at commas followed by a space under a title",
+    async (text, rows) => {
+      expect(await readRows(`Report\n${text}`)).toEqual([["Report"], ...rows]);
+    },
+  );
+
+  it.each(["", "Report\n"])(
+    "keeps the commas of aligned text",
+    async (title) => {
+      const rows = await readRows(
+        `${title}Name          City\nRossi,Mario   Roma\nVerdi,Luca    Bari`,
+      );
+      expect(rows.slice(-3)).toEqual([
+        ["Name", "City"],
+        ["Rossi,Mario", "Roma"],
+        ["Verdi,Luca", "Bari"],
+      ]);
+    },
+  );
+
+  it("tells commas in aligned words from blanks after a comma", async () => {
+    expect(
+      await readRows(
+        "Name, surname   City\nRossi,Mario     Roma\nVerdi,Luca      Bari",
+      ),
+    ).toEqual([
+      ["Name, surname", "City"],
+      ["Rossi,Mario", "Roma"],
+      ["Verdi,Luca", "Bari"],
+    ]);
+    expect(await readRows("Code,   Name\n1,      Anna\n2,      Luca")).toEqual([
+      ["Code", "Name"],
+      ["1", "Anna"],
+      ["2", "Luca"],
+    ]);
+  });
+
+  it("keeps the two blanks that every name of a CSV has", async () => {
+    expect(
+      await readRows("Id,Name  Surname\n1, Anna  Rossi\n2, Luca  Verdi"),
+    ).toEqual([
+      ["Id", "Name  Surname"],
+      ["1", "Anna  Rossi"],
+      ["2", "Luca  Verdi"],
+    ]);
+  });
+
+  it("reads a code that the file protects from Excel", async () => {
+    expect(await readRows('Code;Name\n="00042";"Rossi" S.r.l.')).toEqual([
+      ["Code", "Name"],
+      ["00042", "Rossi S.r.l."],
     ]);
   });
 
@@ -131,7 +259,7 @@ describe("readTables, spreadsheets", () => {
 
   it("reads dates, times, durations, percentages and codes as they are shown", async () => {
     const sheet: WorkSheet = {
-      "!ref": "A1:H1",
+      "!ref": "A1:J1",
       A1: { t: "n", v: 46326, z: "dd/mm/yyyy" },
       B1: { t: "n", v: 46326.75, z: "dd/mm/yyyy hh:mm" },
       C1: { t: "n", v: 1.5, z: "[h]:mm" },
@@ -140,6 +268,8 @@ describe("readTables, spreadsheets", () => {
       F1: { t: "n", v: 42, z: "00000" },
       G1: { t: "n", v: 0.1 + 0.2 },
       H1: { t: "b", v: false },
+      I1: { t: "n", v: 22, z: '0"%"' },
+      J1: { t: "n", v: 42, z: '"M"0000' },
     };
     const [{ rows }] = await read(workbook({ Data: sheet }, "xlsx"));
     expect(rows).toEqual([
@@ -152,8 +282,30 @@ describe("readTables, spreadsheets", () => {
         "00042",
         0.3,
         false,
+        22,
+        "M0042",
       ],
     ]);
+  });
+
+  it("reports a formula saved without its result, not one that gives nothing", async () => {
+    const content = workbook({ Data: sheetOf([["a", "b"]]) }, "xlsx");
+    const book = CFB.read(new Uint8Array(content), { type: "array" });
+    const file = book.FileIndex.find(
+      ({ name }: { name: string }) => name === "sheet1.xml",
+    );
+    if (!file) throw new Error("No sheet in the workbook");
+    const xml = new TextDecoder().decode(file.content as Uint8Array);
+    const cells =
+      '<c r="A1"><f>B1*8</f><v></v></c><c r="B1" t="str"><f>""</f><v></v></c><c r="C1"><v>3</v></c>';
+    const changed = new TextEncoder().encode(
+      xml
+        .replace(/<c .*<\/c>/, cells)
+        .replace(/<dimension[^>]*>/, '<dimension ref="A1:C1"/>'),
+    );
+    Object.assign(file, { content: changed, size: changed.length });
+    const written = CFB.write(book, { type: "array", fileType: "zip" });
+    expect(await readRows(written as ArrayBuffer)).toEqual([["#N/A", null, 3]]);
   });
 
   it("gives a cell merged over several rows to each of them", async () => {
@@ -189,11 +341,11 @@ describe("readTables, spreadsheets", () => {
 
   it("reads an HTML table saved as .xls, without converting its numbers", async () => {
     const rows = await readRows(
-      "<html><table><tr><td>Name</td><td>Cost</td></tr><tr><td>Anna</td><td>1.234,50</td></tr></table></html>",
+      "<html><table><tr><td>Name</td><td>Cost</td></tr><tr><td>Forl&igrave; &#232; A&amp;B</td><td>1.234,50</td></tr></table></html>",
     );
     expect(rows).toEqual([
       ["Name", "Cost"],
-      ["Anna", "1.234,50"],
+      ["Forlì è A&B", "1.234,50"],
     ]);
   });
 });
@@ -205,8 +357,10 @@ describe("readTables, files it refuses", () => {
     ["a broken workbook", new Uint8Array([0x50, 0x4b, 3, 4, 9]), "unsupported"],
     ["a web page without tables", "<html><p>Sign in</p></html>", "unsupported"],
     ["a quote never closed", 'a;b\n"one;2\nthree;4', "quotes"],
+    ["two quotes never closed", 'a;b\n"one;2\n"three;4\nfive;6', "quotes"],
     ["an empty file", " \n ", "empty"],
     ["too many rows", "a;b\n".repeat(MAX_ROWS + 2), "tooManyRows"],
+    ["too many aligned rows", "a  b\n".repeat(200_000), "tooManyRows"],
   ])("refuses %s", async (_, content, problem) => {
     expect(await problemOf(content)).toBe(problem);
   });

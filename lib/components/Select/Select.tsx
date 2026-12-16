@@ -34,6 +34,16 @@ export type SelectProps = SelectVariantProps &
      * The search bar placeholder.
      */
     searchablePlaceholder?: string;
+
+    /** *(optional)*
+     * Whether the chosen value is wrong, for assistive technologies.
+     */
+    "aria-invalid"?: boolean;
+
+    /** *(optional)*
+     * The `id` of the text that describes the select, such as its error message.
+     */
+    "aria-describedby"?: string;
   };
 
 /**
@@ -48,6 +58,8 @@ export type SelectProps = SelectVariantProps &
  * @param variant - *(optional)* The variant of the select: primary. Options: 'primary'.
  * @param disabled - *(optional)* If true, the select is disabled.
  * @param borderColor - *(optional)* The border color of the select. Options: 'base', 'primary', 'error'.
+ * @param aria-invalid - *(optional)* Whether the chosen value is wrong, for assistive technologies.
+ * @param aria-describedby - *(optional)* The `id` of the text that describes the select, such as its error message.
  */
 
 export const Select: React.FC<SelectProps> = ({
@@ -60,6 +72,8 @@ export const Select: React.FC<SelectProps> = ({
   optionsShows,
   searchable = false,
   searchablePlaceholder,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
   ...props
 }) => {
   const classes = select({ borderColor, size, variant });
@@ -107,7 +121,11 @@ export const Select: React.FC<SelectProps> = ({
         props.onOpenChange?.(open);
       }}
     >
-      <SelectPrimitive.Trigger className={`select-trigger ${classes.trigger}`}>
+      <SelectPrimitive.Trigger
+        className={`select-trigger ${classes.trigger}`}
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
+      >
         <div className="select-trigger-content">
           {selectedItem?.icon && (
             <span className="select-trigger-icon">{selectedItem.icon}</span>

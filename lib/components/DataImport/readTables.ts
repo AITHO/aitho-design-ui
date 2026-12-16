@@ -76,18 +76,41 @@ const decode = (bytes: Uint8Array) => {
   }
 };
 
+/** A line drawn only to look like a table, such as ----- or =====. */
+const isRule = (line: string) =>
+  /^[-=_+| ]+$/.test(line) && /[-=_+]{2}/.test(line);
+
+/** Whether the cell has more text from `index` on. */
+const goesOn = (text: string, index: number, delimiter: string) => {
+  let next = index;
+  while (text[next] === " ") next++;
+  return ![undefined, "\n", delimiter].includes(text[next]);
+};
+
 /** Splits delimited text into rows; a quoted cell can hold delimiters, quotes and new lines. */
 const splitDelimited = (text: string, delimiter: string) => {
   const rows: string[][] = [];
   let row: string[] = [];
+  let rowStart = 0;
   let cell = "";
   let quoted = false;
+  let strayQuote = false;
+  const endRow = (end: number) => {
+    rows.push(isRule(text.slice(rowStart, end)) ? [] : [...row, cell]);
+    row = [];
+    rowStart = end + 1;
+    cell = "";
+  };
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quoted) {
       if (char !== '"') cell += char;
       else if (text[i + 1] === '"') cell += text[++i];
-      else quoted = false;
+      else {
+        quoted = false;
+        // A cell over more lines that goes on after its quotes: they were opened by mistake.
+        strayQuote ||= cell.includes("\n") && goesOn(text, i + 1, delimiter);
+      }
     } else if (char === '"' && cell.trim() === "") {
       quoted = true;
       cell = "";
@@ -95,76 +118,99 @@ const splitDelimited = (text: string, delimiter: string) => {
       row.push(cell);
       cell = "";
     } else if (char === "\n") {
-      rows.push([...row, cell]);
-      row = [];
-      cell = "";
+      endRow(i);
     } else {
       cell += char;
     }
   }
-  if (cell || row.length > 0) rows.push([...row, cell]);
-  return { rows, unclosedQuote: quoted };
+  if (cell || row.length > 0) endRow(text.length);
+  return { rows, strayQuote: strayQuote || quoted };
 };
 
-/** The delimiter that splits most of the first lines into the same number of cells. */
-const detectDelimiter = (text: string) => {
-  const sample = text.split("\n", 50).join("\n");
-  let best = { delimiter: "", lines: 0 };
-  for (const delimiter of [";", "\t", "|", ","]) {
-    const lines = new Map<number, number>();
-    for (const { length } of splitDelimited(sample, delimiter).rows) {
-      if (length > 1) lines.set(length, (lines.get(length) ?? 0) + 1);
-    }
-    const most = Math.max(0, ...lines.values());
-    if (most > best.lines) best = { delimiter, lines: most };
-  }
-  return best.delimiter;
-};
+/** Cells two blanks or more apart, as in text aligned with spaces; not the ones beside a delimiter. */
+const IN_COLUMNS = /[^\s,;|] {2,}[^\s,;|]/;
 
-/** Cuts text aligned with spaces where every line has at least two blanks in the same place. */
+/** Splits text aligned with spaces where two blanks or more line up on every line in columns. */
 const splitAligned = (lines: string[]) => {
   const filled = lines.filter((line) => line.trim());
-  const width = Math.max(0, ...filled.map((line) => line.length));
+  const inColumns = filled.filter((line) => IN_COLUMNS.test(line));
+  // Two blanks in a few lines only are part of their text.
+  const isTable =
+    inColumns.length >= Math.min(2, filled.length) &&
+    inColumns.length * 2 >= filled.length;
+  const width = isTable
+    ? inColumns.reduce((most, { length }) => Math.max(most, length), 0)
+    : 0;
   const starts = [0];
   let blanks = 0;
   for (let column = 0; column < width; column++) {
-    if (filled.every((line) => (line[column] ?? " ") === " ")) {
+    if (inColumns.every((line) => (line[column] ?? " ") === " ")) {
       blanks++;
     } else {
-      if (blanks > 1 && column > blanks) starts.push(column);
+      const used = inColumns.filter((line) => line.slice(column).trim());
+      // Or a column with a name and no values.
+      const isUsed = used.length > 1 || used[0] === inColumns[0];
+      if (blanks > 1 && column > blanks && isUsed) starts.push(column);
       blanks = 0;
     }
   }
-  return lines.map((line) =>
-    starts.map((start, index) => line.slice(start, starts[index + 1])),
-  );
+  return lines.map((line) => {
+    if (IN_COLUMNS.test(line)) {
+      return starts.map((start, i) => line.slice(start, starts[i + 1]));
+    }
+    // A title, or a row with one value, stays whole in the column where it starts.
+    const indent = line.search(/\S/);
+    const before = starts.filter((start) => start > 0 && start <= indent);
+    return [...before.map(() => ""), line];
+  });
+};
+
+/** The delimiter that splits most of the first lines, none when they are aligned with spaces. */
+const detectDelimiter = (text: string) => {
+  const lines = text.split("\n", 50).filter((line) => line.trim());
+  const sample = lines.join("\n");
+  // Under a line without commas, the ones in "8,5" and in "Rossi, Mario" belong to the value,
+  // unlike those in "Rossi,8", "1, Anna" and "Anna, Roma, Web".
+  const isCsv =
+    lines[0]?.includes(",") || /\D,\S|,[^\s\d]|\d, +\S|,[^,\n]*, /.test(sample);
+  let best = { delimiter: "", lines: 0 };
+  for (const delimiter of [";", "\t", "|", ...(isCsv ? [","] : [])]) {
+    const split = splitDelimited(sample, delimiter).rows;
+    const count = split.filter(({ length }) => length > 1).length;
+    if (count > best.lines) best = { delimiter, lines: count };
+  }
+  const gaps = lines.flatMap((line) => IN_COLUMNS.exec(line)?.[0].length ?? []);
+  // When the commas split as many lines, only blanks that differ from line to line show a
+  // padded column, as in "Rossi, Mario   Roma": the ones in "1, Anna  Rossi" never change.
+  const isPadded = best.delimiter === "," && new Set(gaps).size > 1;
+  const isAligned =
+    (gaps.length > best.lines || (gaps.length === best.lines && isPadded)) &&
+    !text.includes('"') &&
+    splitAligned(lines).some(({ length }) => length > 1);
+  return isAligned ? "" : best.delimiter;
 };
 
 const readText = (source: string): RawTable => {
   let text = source.replace(/\r\n?/g, "\n");
-  // First line that Excel writes, or expects, to name the delimiter.
+  // Excel reads the delimiter from a first line such as "sep=;".
   const declared = /^sep=(.)\n/i.exec(text)?.[1];
+  // Its line stays empty, so that an index is still a line number.
   if (declared) text = text.replace(/^.*/, "");
-  // Lines drawn only to look like a table (-----, =====) become empty ones.
-  text = text.replace(/^[-=_+| ]+$/gm, (line) =>
-    /[-=_+]{2}/.test(line) ? "" : line,
-  );
 
   const delimiter = declared ?? detectDelimiter(text);
-  // In text aligned with spaces the commas are decimal marks.
-  if ((!delimiter || delimiter === ",") && !text.includes('"')) {
-    const rows = splitAligned(text.split("\n"));
-    if (!delimiter || rows[0].length > 1) {
-      return { name: "", rows: rows.map(toCells) };
-    }
+  if (!delimiter && !text.includes('"')) {
+    const lines = text.split("\n").map((line) => (isRule(line) ? "" : line));
+    return { name: "", rows: splitAligned(lines).map(toCells) };
   }
-  const { rows, unclosedQuote } = splitDelimited(text, delimiter);
-  // Every row after a quote left open would end up inside one cell.
-  if (unclosedQuote) throw new ReadError("quotes");
+  const { rows, strayQuote } = splitDelimited(text, delimiter);
+  // The rows after a quote left open would end up inside one cell.
+  if (strayQuote) throw new ReadError("quotes");
   return { name: "", rows: rows.map(toCells) };
 };
 
-const toCells = (row: string[]) => row.map((cell) => cell.trim() || null);
+// ="00042" is how a CSV keeps the zeros of a code in Excel.
+const toCells = (row: string[]) =>
+  row.map((cell) => cell.trim().replace(/^="(.*)"$/, "$1") || null);
 
 const hoursAndMinutes = (days: number) => {
   const minutes = Math.round(Math.abs(days) * 24 * 60);
@@ -178,7 +224,8 @@ const toCell = (
   { SSF }: SheetJs,
   date1904: boolean,
 ): RawCell => {
-  if (cell.t === "e") return cell.w ?? "#N/A";
+  // A formula that a program wrote without its result is an empty cell for SheetJS.
+  if (cell.t === "e" || (cell.t === "z" && cell.f)) return cell.w ?? "#N/A";
   if (cell.t === "b") return Boolean(cell.v);
   if (cell.t !== "n") return String(cell.v ?? "").trim() || null;
 
@@ -194,10 +241,12 @@ const toCell = (
     const day = `${date.y}-${pad(date.m)}-${pad(date.d)}`;
     return date.H || date.M ? `${day} ${pad(date.H)}:${pad(date.M)}` : day;
   }
-  // 00042 shown with a format of zeros is a code: without the zeros it is another one.
-  if (/^0{2,}$/.test(format)) return cell.w ?? value;
-  // What the person reads in the cell: 50% is 50, and 0.1 + 0.2 is 0.3.
-  return Number((format.includes("%") ? value * 100 : value).toPrecision(15));
+  // 00042 or M0042 shown with a format of zeros is a code: without them it is another one.
+  if (/^(?:"[^"]*"|\\.)*0{2,}$/.test(format)) return cell.w ?? value;
+  // What the person reads in the cell: 50% is 50, and 0.1 + 0.2 is 0.3. A % written as text,
+  // as in 0"%", does not multiply.
+  const isPercent = format.replace(/"[^"]*"|\\./g, "").includes("%");
+  return Number((isPercent ? value * 100 : value).toPrecision(15));
 };
 
 const toRows = (
@@ -233,7 +282,9 @@ const readWorkbook = async (
       type: typeof source === "string" ? "string" : "array",
       dense: true,
       cellNF: true,
-      cellFormula: false,
+      // For the formulas without a result, which only `sheetStubs` keeps.
+      cellFormula: true,
+      sheetStubs: true,
       cellHTML: false,
       // Values in an HTML table stay text: SheetJS would read 1.234,50 the American way.
       raw: true,
@@ -251,6 +302,10 @@ const readWorkbook = async (
     rows: toRows(workbook.Sheets[name], sheetJs, date1904),
   }));
 };
+
+/** An HTML page with letters for its entities, such as &egrave;: SheetJS knows only a few. */
+const withoutEntities = (html: string) =>
+  new DOMParser().parseFromString(html, "text/html").documentElement.outerHTML;
 
 /** A formatted but empty sheet can go on for a million rows. */
 const withoutEmptyEnd = (rows: RawCell[][]) =>
@@ -279,7 +334,13 @@ export const readTables = async (
     if (text.includes("\0") || /^(%PDF|\{\\rtf)/.test(text)) {
       throw new ReadError("unsupported");
     }
-    tables = /^\s*</.test(text) ? await readWorkbook(text) : [readText(text)];
+    if (/^\s*<(?:\?xml|workbook)/i.test(text)) {
+      tables = await readWorkbook(text);
+    } else if (/^\s*</.test(text)) {
+      tables = await readWorkbook(withoutEntities(text));
+    } else {
+      tables = [readText(text)];
+    }
   }
 
   tables = tables
