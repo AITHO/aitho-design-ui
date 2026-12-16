@@ -78,6 +78,13 @@ describe("Select", () => {
     expect(trigger).toHaveAttribute("data-disabled");
   });
 
+  it("should describe the trigger with its error", () => {
+    renderSelect({ "aria-invalid": true, "aria-describedby": "error" });
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toBeInvalid();
+    expect(trigger).toHaveAttribute("aria-describedby", "error");
+  });
+
   it("should render correctly with icon", () => {
     const items = [
       {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataImportField } from "./DataImport";
 import { columnsOf, detectMapping, mapColumns } from "./matchColumns";
+import type { RawCell } from "./readTables";
 
 const fields: DataImportField[] = [
   { key: "code", label: "Matricola", aliases: ["Codice dipendente"] },
@@ -46,6 +47,12 @@ describe("detectMapping", () => {
     );
     expect(columns).toEqual({ hireDate: 1 });
     expect(guessed).toEqual([]);
+  });
+
+  it("marks as a guess one of two columns with the same name", () => {
+    expect(
+      detectMapping([["Matricola", "Banca ore", "Banca ore"]], fields),
+    ).toMatchObject({ columns: { code: 0, hours: 1 }, guessed: ["hours"] });
   });
 
   it("takes a first row of data as a table without header", () => {
@@ -123,6 +130,31 @@ describe("columnsOf", () => {
       { index: 1, letters: "B", length: 10 },
       { index: 3, letters: "D", length: 1 },
     ]);
+  });
+
+  it("goes through a huge sheet that is almost empty", () => {
+    const lastColumn = 16_383;
+    const rows: RawCell[][] = Array.from({ length: 100_000 }, () => []);
+    rows[0] = ["Matricola", "Rapporto"];
+    rows[1] = ["1", "FULL"];
+    rows[99_999] = Array.from({ length: lastColumn + 1 }, (_, column) =>
+      column === lastColumn ? "x" : null,
+    );
+    const contract: DataImportField = {
+      key: "contract",
+      label: "Contratto",
+      type: "choice",
+      options: [{ value: "FULL" }],
+    };
+    expect(columnsOf(rows, 0).map(({ letters }) => letters)).toEqual([
+      "A",
+      "B",
+      "XFD",
+    ]);
+    expect(detectMapping(rows, [...fields, contract]).columns).toEqual({
+      code: 0,
+      contract: 1,
+    });
   });
 
   it("goes past the letter Z", () => {

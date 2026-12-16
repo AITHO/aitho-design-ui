@@ -40,6 +40,8 @@ const cleanNumber = (text: string) =>
 
 /** The decimal mark of a number, or undefined when 1.234 could be read both ways. */
 const decimalMarkOf = (number: string): DecimalMark | undefined => {
+  // The dots of a note, such as "ca. 5" or "n.d.", say nothing about the numbers of the column.
+  if (!/^[+-]?[\d.,]*$/.test(number)) return undefined;
   const marks = (number.match(/[.,]/g) ?? []) as DecimalMark[];
   if (marks.length === 0) return undefined;
   const last = marks[marks.length - 1];
@@ -57,6 +59,9 @@ const parseNumber = (text: string, fallback: DecimalMark) => {
     const hours = Number(time[2]) + Number(time[3]) / 60;
     return time[1] ? -hours : hours;
   }
+  // Between two digits only the thousands can be marked: "8 30", "7'30" and "12€50" are not numbers.
+  const units = text.replace(/^\D*\d{1,3}(?:[\s'’]\d{3})+(?!\d)/, "0");
+  if (/\d[^\d.,]+\d/.test(units)) return undefined;
   const number = cleanNumber(text);
   const decimal = decimalMarkOf(number) ?? fallback;
   const digits = number.replace(/^[+-]/, "");
@@ -72,15 +77,16 @@ const parseNumber = (text: string, fallback: DecimalMark) => {
 
 const TIME = String.raw`(?:[ T]+\d{1,2}[:.]\d{2}.*)?$`;
 const YEAR_FIRST = new RegExp(
-  String.raw`^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})${TIME}`,
+  String.raw`^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})${TIME}`,
 );
+const ONLY_DIGITS = new RegExp(String.raw`^(\d{4})(\d{2})(\d{2})${TIME}`);
 const YEAR_LAST = new RegExp(
   String.raw`^(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4}|\d{2})${TIME}`,
 );
 
 const parseDate = (text: string, dayFirst: boolean) => {
   let y: string, m: string, d: string;
-  const iso = YEAR_FIRST.exec(text);
+  const iso = YEAR_FIRST.exec(text) ?? ONLY_DIGITS.exec(text);
   const typed = YEAR_LAST.exec(text);
   if (iso) [, y, m, d] = iso;
   else if (typed && dayFirst) [, d, m, y] = typed;
@@ -93,27 +99,47 @@ const parseDate = (text: string, dayFirst: boolean) => {
   return isValidYmd(day) ? toIsoDate(day) : undefined;
 };
 
-/** Reads the style of a column; `fallback` is used when no value settles it. */
+/** Reads the style of a column from most of its values; `fallback` is used when they don't settle it. */
 export const styleOf = (
   values: RawCell[],
   fallback: ColumnStyle,
 ): ColumnStyle => {
-  const style = { ...fallback };
+  let commas = 0;
+  let daysFirst = 0;
   for (const value of values) {
-    const mark = typeof value === "string" && decimalMarkOf(cleanNumber(value));
-    if (mark) {
-      style.decimal = mark;
-      break;
+    if (typeof value !== "string") continue;
+    const mark = decimalMarkOf(cleanNumber(value));
+    if (mark) commas += mark === "," ? 1 : -1;
+    const date = YEAR_LAST.exec(value);
+    if (date) {
+      daysFirst += Number(Number(date[1]) > 12) - Number(Number(date[2]) > 12);
     }
   }
-  for (const value of values) {
-    const date = YEAR_LAST.exec(String(value ?? ""));
-    if (date && Number(date[1]) > 12 !== Number(date[2]) > 12) {
-      style.dayFirst = Number(date[1]) > 12;
-      break;
-    }
-  }
-  return style;
+  const decimal = commas > 0 ? "," : ".";
+  return {
+    decimal: commas === 0 ? fallback.decimal : decimal,
+    dayFirst: daysFirst === 0 ? fallback.dayFirst : daysFirst > 0,
+  };
+};
+
+/** The words of an option, with the sign: -10 is not 10. */
+const optionName = (text: string) =>
+  (/^[-–−]\d/.test(text) ? "-" : "") + normalize(text);
+
+/** Finds an option as written, or else by its words when no other option has the same ones. */
+const findOption = (
+  text: string,
+  options: NonNullable<DataImportField["options"]>,
+) => {
+  const find = (isIt: (known: string) => boolean) =>
+    options.filter(({ value, label = value, aliases = [] }) =>
+      [value, label, ...aliases].some(isIt),
+    );
+  const written = find((known) => known === text);
+  if (written.length > 0) return written[0].value;
+  const name = optionName(text);
+  const alike = name ? find((known) => optionName(known) === name) : [];
+  return alike.length === 1 ? alike[0].value : undefined;
 };
 
 /** Converts a cell to the type of its field. */
@@ -127,8 +153,7 @@ export const convertCell = (
     return { value: null, problem: required ? "required" : undefined };
   }
   const text = String(raw);
-  // Punctuation only, such as "?", leaves no words to compare.
-  const name = normalize(raw) || text;
+  const name = normalize(raw);
   // An Excel formula that failed, such as #N/A or #REF!.
   if (/^#[\p{Lu}\d/]+[!?]?$/u.test(text) && /[!?]$|^#N/.test(text)) {
     return { value: null, problem: "cell" };
@@ -148,19 +173,7 @@ export const convertCell = (
       if (NO.has(name)) value = false;
       break;
     case "choice":
-      // First as written: normalized, A+ and A- are the same word and € and $ are both empty.
-      value = (
-        options.find(({ value, label, aliases = [] }) =>
-          [value, label, ...aliases].includes(text),
-        ) ??
-        options.find(
-          ({ value, label, aliases = [] }) =>
-            name &&
-            [value, label, ...aliases].some(
-              (known) => normalize(known) === name,
-            ),
-        )
-      )?.value;
+      value = findOption(text, options);
       break;
     default:
       return { value: text };

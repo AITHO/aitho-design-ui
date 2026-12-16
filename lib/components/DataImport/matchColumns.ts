@@ -8,7 +8,7 @@ export interface Mapping {
   headerRow: number;
   /** Column index of each matched field, by field key. */
   columns: Record<string, number>;
-  /** Keys of the fields matched by a similar name or by their values, for the person to check. */
+  /** Keys of the fields matched by a similar name, by one of two equal names or by their values. */
   guessed: string[];
 }
 
@@ -77,17 +77,41 @@ const matchRow = (row: RawCell[], fields: DataImportField[]) => {
     }));
   });
   const columns: Record<string, number> = {};
-  const guessed: string[] = [];
-  let total = 0;
-  for (const { key, column, score } of pairs
-    .filter((pair) => pair.score > 0)
+  const chosen: typeof pairs = [];
+  for (const pair of pairs
+    .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)) {
+    const { key, column } = pair;
     if (key in columns || Object.values(columns).includes(column)) continue;
     columns[key] = column;
-    total += score;
-    if (score < CERTAIN) guessed.push(key);
+    chosen.push(pair);
   }
+  const used = new Set(Object.values(columns));
+  const free = pairs.filter(({ column }) => !used.has(column));
+  // Also when a column left out has as good a name, such as a second "Hours".
+  const guessed = chosen
+    .filter(
+      ({ key, score }) =>
+        score < CERTAIN ||
+        free.some((other) => other.key === key && other.score === score),
+    )
+    .map(({ key }) => key);
+  const total = chosen.reduce((sum, { score }) => sum + score, 0);
   return { columns, guessed, total };
+};
+
+/** The filled cells of each column. One pass, because a huge sheet can be almost empty. */
+const cellsByColumn = (rows: RawCell[][]) => {
+  const cells = new Map<number, RawCell[]>();
+  for (const row of rows) {
+    row.forEach((cell, column) => {
+      if (cell === null) return;
+      const known = cells.get(column);
+      if (known) known.push(cell);
+      else cells.set(column, [cell]);
+    });
+  }
+  return cells;
 };
 
 /** Fields with options are recognised by their values too, when only one column can be theirs. */
@@ -96,25 +120,22 @@ const addByValues = (
   fields: DataImportField[],
   { headerRow, columns, guessed }: Mapping,
 ): Mapping => {
-  const body = rows.slice(headerRow + 1);
-  const width = body.reduce((most, row) => Math.max(most, row.length), 0);
-  const used = Object.values(columns);
-  const free = Array.from({ length: width }, (_, column) => column).filter(
-    (column) => !used.includes(column),
+  const used = new Set(Object.values(columns));
+  const free = [...cellsByColumn(rows.slice(headerRow + 1))].filter(
+    ([column]) => !used.has(column),
   );
   const pairs = fields
     .filter(({ key, type }) => type === "choice" && !(key in columns))
     .flatMap((field) =>
       free
-        .filter((column) => {
-          const read = (row: RawCell[]) =>
-            convertCell(row[column] ?? null, field, ANY_STYLE);
+        .filter(([, cells]) => {
+          const read = (cell: RawCell) => convertCell(cell, field, ANY_STYLE);
           return (
-            body.every((row) => read(row).problem !== "choice") &&
-            body.some((row) => read(row).value !== null)
+            cells.every((cell) => read(cell).problem !== "choice") &&
+            cells.some((cell) => read(cell).value !== null)
           );
         })
-        .map((column) => ({ key: field.key, column })),
+        .map(([column]) => ({ key: field.key, column })),
     )
     .filter(
       ({ key, column }, _, all) =>
@@ -180,14 +201,15 @@ export interface Column {
 
 /** The columns that hold something. */
 export const columnsOf = (rows: RawCell[][], headerRow: number): Column[] => {
-  const width = rows.reduce((most, row) => Math.max(most, row.length), 0);
-  return Array.from({ length: width }, (_, index) => {
-    const lengths = rows.map((row, line) => {
-      const cell = row[index] ?? null;
-      if (cell === null) return -1;
-      return line < headerRow ? 0 : String(cell).length;
-    });
-    const length = lengths.reduce((most, size) => Math.max(most, size), -1);
-    return { index, letters: columnLetters(index), length };
-  }).filter(({ length }) => length >= 0);
+  const below = cellsByColumn(rows.slice(Math.max(headerRow, 0)));
+  return [...cellsByColumn(rows).keys()]
+    .sort((a, b) => a - b)
+    .map((index) => ({
+      index,
+      letters: columnLetters(index),
+      length: (below.get(index) ?? []).reduce<number>(
+        (most, cell) => Math.max(most, String(cell).length),
+        0,
+      ),
+    }));
 };

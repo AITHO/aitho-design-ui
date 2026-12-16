@@ -41,6 +41,7 @@ interface FixCellProps {
   cell: ImportCell;
   field: DataImportField;
   label: string;
+  language: "en" | "it";
   text: DataImportText;
   onFix: (value: string) => void;
   onNext: () => void;
@@ -51,17 +52,34 @@ const FixCell: React.FC<FixCellProps> = ({
   cell,
   field,
   label,
+  language,
   text,
   onFix,
   onNext,
 }) => {
   const classes = dataImport();
-  const [draft, setDraft] = React.useState(String(cell.raw ?? ""));
+  // Only while the person types: then the cell shows how the correction was read.
+  const [draft, setDraft] = React.useState<string>();
   const noteId = React.useId();
   const borderColor = cell.problem ? "error" : "base";
-  const apply = () => {
-    if (draft !== String(cell.raw ?? "")) onFix(draft);
+  // What could not be read stays as it is in the file.
+  const written =
+    cell.value === null
+      ? showValue(cell.raw, undefined, language, text)
+      : showValue(cell.value, field, language, text);
+  const applyDraft = () => {
+    if (draft !== undefined && draft !== written) onFix(draft);
   };
+  const apply = () => {
+    applyDraft();
+    setDraft(undefined);
+  };
+  // Scrolling away takes the cell off the page without a blur.
+  const onLeave = React.useRef(applyDraft);
+  React.useEffect(() => {
+    onLeave.current = applyDraft;
+  });
+  React.useEffect(() => () => onLeave.current(), []);
   const options =
     field.type === "boolean"
       ? [
@@ -85,6 +103,8 @@ const FixCell: React.FC<FixCellProps> = ({
             placeholder={cell.raw === null ? cell.problem : String(cell.raw)}
             items={options}
             onValueChange={onFix}
+            aria-invalid={Boolean(cell.problem)}
+            aria-describedby={cell.problem && noteId}
           />
         </label>
       ) : (
@@ -94,7 +114,7 @@ const FixCell: React.FC<FixCellProps> = ({
           aria-describedby={cell.problem && noteId}
           borderColor={borderColor}
           placeholder={cell.problem}
-          value={draft}
+          value={draft ?? written}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={apply}
           onKeyDown={(event) => {
@@ -426,10 +446,10 @@ export const SheetGrid: React.FC<SheetGridProps> = ({
                       >
                         {row && field && isEditable ? (
                           <FixCell
-                            key={String(cell.original)}
                             cell={cell}
                             field={field}
                             label={text.fix(field.label, index + 1)}
+                            language={language}
                             text={text}
                             onFix={(fixed) => onFix(row, field.key, fixed)}
                             onNext={() => onNext({ row, field: field.key })}

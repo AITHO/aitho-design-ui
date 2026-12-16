@@ -244,15 +244,7 @@ export const DataImport: React.FC<DataImportProps> = ({
         sheets
           .filter((sheet) => sheet.included)
           .flatMap((sheet) =>
-            rowsOf(
-              sheet,
-              file.name,
-              fields,
-              fixes,
-              refused,
-              { decimal: language === "it" ? "," : ".", dayFirst: true },
-              text,
-            ),
+            rowsOf(sheet, file.name, fields, fixes, refused, language, text),
           ),
       ),
     [files, fields, fixes, refused, language, text],
@@ -354,7 +346,8 @@ export const DataImport: React.FC<DataImportProps> = ({
   ) => {
     const headers = headersOf(changed);
     updateSheets((sheet) => {
-      if (sheet.id !== changed.id && headersOf(sheet) !== headers) return sheet;
+      const isAlike = headers !== undefined && headersOf(sheet) === headers;
+      if (sheet.id !== changed.id && !isAlike) return sheet;
       const columns = Object.fromEntries(
         Object.entries(sheet.mapping.columns).filter(
           ([key, index]) => key !== field && index !== column,
@@ -431,7 +424,8 @@ export const DataImport: React.FC<DataImportProps> = ({
         ready.map((row) => toImportedRow(row, fields)),
       );
       if (problems && problems.length > 0) {
-        setRefused(problems);
+        // The rows refused before are still to correct.
+        setRefused((current) => [...current, ...problems]);
         return;
       }
       setImported(ready.length);
@@ -592,7 +586,9 @@ export const DataImport: React.FC<DataImportProps> = ({
               fields={fields}
               done={done}
               skipped={skipped}
-              target={target}
+              target={
+                target?.row.sheetId === shownSheet.id ? target : undefined
+              }
               language={language}
               text={text}
               onColumnChange={(field, column) =>
@@ -715,6 +711,8 @@ export const DataImport: React.FC<DataImportProps> = ({
         text={text}
         onCancel={() => setIsConfirming(false)}
         onConfirm={() => {
+          // The dialog takes a moment to fade out: a double click would save twice.
+          if (!isConfirming) return;
           setIsConfirming(false);
           void importRows();
         }}
