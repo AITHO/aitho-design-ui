@@ -45,7 +45,7 @@ export const colorPickerRecipe = defineSlotRecipe({
       alignItems: "center",
       justifyContent: "center",
       width: "3rem",
-      height: "2.25rem",
+      height: "2.375rem",
       padding: "0.25rem",
       borderRadius: "radius",
       border: "1px solid var(--border-color)",

@@ -7,6 +7,8 @@ export const monthStepperRecipe = defineSlotRecipe({
     root: {
       display: "inline-flex",
       alignItems: "center",
+      // Where the page stretches it, the arrows stay at the edges.
+      justifyContent: "space-between",
       gap: "2px",
       width: "fit-content",
       maxWidth: "100%",

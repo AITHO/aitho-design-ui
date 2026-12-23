@@ -68,6 +68,15 @@ export {
   type DropdownMenuProps,
 } from "./components/DropdownMenu/DropdownMenu";
 export {
+  ErrorState,
+  type ErrorStateProps,
+} from "./components/ErrorState/ErrorState";
+export {
+  ExportButton,
+  type ExportButtonProps,
+  type ExportOption,
+} from "./components/ExportButton/ExportButton";
+export {
   FilterChipBar,
   type FilterChip,
   type FilterChipBarProps,
@@ -94,6 +103,11 @@ export {
 export { Popover, type PopoverProps } from "./components/Popover/Popover";
 export { Progress, type ProgressProps } from "./components/Progress/Progress";
 export {
+  RadioGroup,
+  type RadioGroupOption,
+  type RadioGroupProps,
+} from "./components/RadioGroup/RadioGroup";
+export {
   RangeDatePicker,
   type RangeDatePickerProps,
 } from "./components/RangeDatePicker/RangeDatePicker";
@@ -101,6 +115,11 @@ export {
   Scrollbar,
   type ScrollbarProps,
 } from "./components/Scrollbar/Scrollbar";
+export {
+  SegmentedControl,
+  type SegmentedControlOption,
+  type SegmentedControlProps,
+} from "./components/SegmentedControl/SegmentedControl";
 export { Select, type SelectProps } from "./components/Select/Select";
 export {
   SelectTags,

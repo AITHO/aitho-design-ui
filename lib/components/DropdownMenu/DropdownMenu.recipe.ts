@@ -8,6 +8,7 @@ export const dropdownMenuRecipe = defineSlotRecipe({
     "content",
     "item",
     "label",
+    "leftSlot",
     "rightSlot",
     "arrow",
     "radioGroup",
@@ -69,6 +70,12 @@ export const dropdownMenuRecipe = defineSlotRecipe({
       fontWeight: 600,
       textTransform: "uppercase",
       letterSpacing: "0.06em",
+      color: "text-secondary",
+    },
+    leftSlot: {
+      display: "flex",
+      alignItems: "center",
+      paddingRight: "10px",
       color: "text-secondary",
     },
     rightSlot: {

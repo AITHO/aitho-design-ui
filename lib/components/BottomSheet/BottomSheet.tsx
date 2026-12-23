@@ -36,6 +36,12 @@ export interface BottomSheetProps {
   fullScreen?: boolean;
 
   /** *(optional)*
+   * Aligns the body with the header, for content without padding of its own.
+   * @default false
+   */
+  inset?: boolean;
+
+  /** *(optional)*
    * Whether to show the close button in the default header.
    * @default true
    */
@@ -52,6 +58,58 @@ export interface BottomSheetProps {
 }
 
 const SWIPE_CLOSE_THRESHOLD_PX = 80;
+
+interface OpenSheet {
+  root: HTMLElement;
+  previouslyFocused: HTMLElement | null;
+  /** What the sheet made inert, to put back when it closes. */
+  isolated: Element[];
+}
+
+// Open sheets, oldest first: a sheet can open above another one, and the lock on the page is shared.
+const openSheets: OpenSheet[] = [];
+let overflowBeforeSheets = "";
+
+/** Makes the rest of the page inert, like a native modal dialog, so the browser keeps the focus in the sheet.
+ * Returns how to undo it. What is added to the body later stays reachable: the drop-downs and calendars of
+ * the sheet open there, and so do the announcements of `Toast`.
+ */
+const openSheet = (root: HTMLElement) => {
+  const sheet: OpenSheet = {
+    root,
+    previouslyFocused: document.activeElement as HTMLElement | null,
+    isolated: [...document.body.children].filter(
+      (element) => element !== root && !element.hasAttribute("inert"),
+    ),
+  };
+  if (openSheets.length === 0) {
+    overflowBeforeSheets = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  openSheets.push(sheet);
+  sheet.isolated.forEach((element) => element.setAttribute("inert", ""));
+
+  return () => {
+    const index = openSheets.indexOf(sheet);
+    openSheets.splice(index, 1);
+    const above = openSheets[index];
+    if (above) {
+      // Closed from under another sheet, which now has to put back the page in its place.
+      above.isolated.push(...sheet.isolated);
+      if (root.contains(above.previouslyFocused)) {
+        above.previouslyFocused = sheet.previouslyFocused;
+      }
+      return;
+    }
+
+    sheet.isolated.forEach((element) => element.removeAttribute("inert"));
+    if (openSheets.length === 0) {
+      document.body.style.overflow = overflowBeforeSheets;
+    }
+    sheet.previouslyFocused?.focus();
+  };
+};
+
 const unsubscribeFromNothing = () => undefined;
 const subscribeToNothing = () => unsubscribeFromNothing;
 const getClientMountedSnapshot = () => true;
@@ -60,6 +118,7 @@ const getServerMountedSnapshot = () => false;
 /**
  * Mobile bottom sheet: bottom-anchored panel with grabber, swipe-down / overlay
  * tap / Escape to close, body scroll lock, scrollable body and sticky footer.
+ * While it is open the rest of the page is inert, so the focus cannot reach it.
  * With `fullScreen` it covers the whole viewport (long forms).
  *
  * @param isOpen - Boolean value indicating the visibility of the bottom sheet.
@@ -68,6 +127,7 @@ const getServerMountedSnapshot = () => false;
  * @param header - *(optional)* Custom header content replacing the default title row.
  * @param footer - *(optional)* Sticky footer content with safe-area bottom padding.
  * @param fullScreen - *(optional)* Full-screen presentation instead of the bottom-anchored sheet.
+ * @param inset - *(optional)* Aligns the body with the header, for content without padding of its own.
  * @param showCloseButton - *(optional)* Whether to show the close button in the default header.
  * @param closeAriaLabel - *(optional)* Accessible label for the close button.
  * @param children - Content to be rendered inside the scrollable sheet body.
@@ -80,13 +140,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   header,
   footer,
   fullScreen = false,
+  inset = false,
   showCloseButton = true,
   closeAriaLabel = "Close",
   children,
 }) => {
-  const classes = bottomSheet({ fullScreen });
+  const classes = bottomSheet({ fullScreen, inset });
   const panelRef = React.useRef<HTMLDivElement>(null);
-  const previouslyFocused = React.useRef<HTMLElement | null>(null);
   const touchStartY = React.useRef<number | null>(null);
   // The portal needs document.body, which does not exist on the server. The
   // server snapshot keeps the first client render in sync during hydration;
@@ -98,20 +158,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   );
 
   React.useEffect(() => {
-    if (!isOpen || !isMounted) {
+    const panel = panelRef.current;
+    const root = panel?.parentElement;
+    if (!isOpen || !isMounted || !root) {
       return undefined;
     }
 
-    previouslyFocused.current = document.activeElement as HTMLElement | null;
-    panelRef.current?.focus();
-
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = overflow;
-      previouslyFocused.current?.focus?.();
-    };
+    const close = openSheet(root);
+    panel.focus();
+    return close;
   }, [isOpen, isMounted]);
 
   const handleKeyDown = React.useCallback(

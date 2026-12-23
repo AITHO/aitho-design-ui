@@ -26,6 +26,11 @@ interface DropdownMenuItem extends BaseDropdownMenu {
   text: string;
 
   /** *(optional)*
+   * Item element before the text, such as an icon.
+   */
+  leftSlot?: React.ReactNode;
+
+  /** *(optional)*
    * Item element in right position.
    */
   rightSlot?: React.ReactNode;

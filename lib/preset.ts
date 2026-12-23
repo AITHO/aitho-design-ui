@@ -13,6 +13,8 @@ import { datePickerMonthRecipe } from "./components/DatePickerMonth/DatePickerMo
 import { datePickerYearRecipe } from "./components/DatePickerYear/DatePickerYear.recipe";
 import { dialogRecipe } from "./components/Dialog/Dialog.recipe";
 import { dropdownMenuRecipe } from "./components/DropdownMenu/DropdownMenu.recipe";
+import { errorStateRecipe } from "./components/ErrorState/ErrorState.recipe";
+import { exportButtonRecipe } from "./components/ExportButton/ExportButton.recipe";
 import { filterChipBarRecipe } from "./components/FilterChipBar/FilterChipBar.recipe";
 import { inputRecipe } from "./components/Input/Input.recipe";
 import { labelRecipe } from "./components/Label/Label.recipe";
@@ -23,8 +25,10 @@ import { paginationRecipe } from "./components/Pagination/Pagination.recipe";
 import { pdfPreviewRecipe } from "./components/PdfPreview/PdfPreview.recipe";
 import { popoverRecipe } from "./components/Popover/Popover.recipe";
 import { progressRecipe } from "./components/Progress/Progress.recipe";
+import { radioGroupRecipe } from "./components/RadioGroup/RadioGroup.recipe";
 import { rangeDatePickerRecipe } from "./components/RangeDatePicker/RangeDatePicker.recipe";
 import { scrollbarRecipe } from "./components/Scrollbar/Scrollbar.recipe";
+import { segmentedControlRecipe } from "./components/SegmentedControl/SegmentedControl.recipe";
 import { selectRecipe } from "./components/Select/Select.recipe";
 import { selectTagsRecipe } from "./components/SelectTags/SelectTags.recipe";
 import { sidebarRecipe } from "./components/Sidebar/Sidebar.recipe";
@@ -57,6 +61,8 @@ export const preset = definePreset({
       datePickerYear: datePickerYearRecipe,
       dialog: dialogRecipe,
       dropdownMenu: dropdownMenuRecipe,
+      errorState: errorStateRecipe,
+      exportButton: exportButtonRecipe,
       filterChipBar: filterChipBarRecipe,
       input: inputRecipe,
       label: labelRecipe,
@@ -67,8 +73,10 @@ export const preset = definePreset({
       pdfPreview: pdfPreviewRecipe,
       popover: popoverRecipe,
       progress: progressRecipe,
+      radioGroup: radioGroupRecipe,
       rangeDatePicker: rangeDatePickerRecipe,
       scrollbar: scrollbarRecipe,
+      segmentedControl: segmentedControlRecipe,
       select: selectRecipe,
       selectTags: selectTagsRecipe,
       sidebar: sidebarRecipe,
@@ -101,6 +109,8 @@ export const preset = definePreset({
       datePickerYear: ["*"],
       dialog: ["*"],
       dropdownMenu: ["*"],
+      errorState: ["*"],
+      exportButton: ["*"],
       filterChipBar: ["*"],
       input: ["*"],
       label: ["*"],
@@ -111,8 +121,10 @@ export const preset = definePreset({
       pdfPreview: ["*"],
       popover: ["*"],
       progress: ["*"],
+      radioGroup: ["*"],
       rangeDatePicker: ["*"],
       scrollbar: ["*"],
+      segmentedControl: ["*"],
       select: ["*"],
       selectTags: ["*"],
       sidebar: ["*"],

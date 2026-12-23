@@ -10,12 +10,13 @@ const size = (
   iconSize: number,
 ) => ({
   root: {
-    "--button-height": `${height}px`,
+    // In rem like the fields, so the two stay level when the user enlarges the text.
+    "--button-height": `${height / 16}rem`,
     "--button-px": `${paddingX}px`,
     "--button-gap": `${gap}px`,
     fontSize,
   },
-  icon: { width: `${iconSize}px`, height: `${iconSize}px` },
+  icon: { width: `${iconSize / 16}rem`, height: `${iconSize / 16}rem` },
 });
 
 export const buttonRecipe = defineSlotRecipe({
@@ -70,7 +71,8 @@ export const buttonRecipe = defineSlotRecipe({
       xxs: size(22, 6, 4, "0.6875rem", 12),
       xs: size(26, 8, 6, "0.75rem", 14),
       sm: size(30, 10, 6, "0.8125rem", 14),
-      md: size(36, 14, 8, "0.875rem", 16),
+      // The height of Input and Select, so a button next to a field lines up with it.
+      md: size(38, 14, 8, "0.875rem", 16),
       lg: size(44, 20, 8, "0.9375rem", 18),
       xl: size(52, 24, 10, "1.0625rem", 20),
     },

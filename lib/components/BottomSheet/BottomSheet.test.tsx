@@ -1,8 +1,10 @@
+import * as ToastPrimitive from "@radix-ui/react-toast";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { act, StrictMode } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
+import { Toast } from "../Toast/Toast";
 import { BottomSheet, BottomSheetProps } from "./BottomSheet";
 
 const renderBottomSheet = (props: Partial<BottomSheetProps> = {}) => {
@@ -116,6 +118,79 @@ describe("BottomSheet", () => {
     renderBottomSheet({ fullScreen: true });
 
     expect(screen.queryByTestId("bottom-sheet-grabber")).toBeNull();
+  });
+
+  it("should make the rest of the page inert, and put it back as it was", () => {
+    const app = document.createElement("main");
+    const alreadyInert = document.createElement("aside");
+    alreadyInert.setAttribute("inert", "");
+    document.body.append(app, alreadyInert);
+    const { unmount } = renderBottomSheet();
+
+    expect(app).toHaveAttribute("inert");
+
+    unmount();
+    expect(app).not.toHaveAttribute("inert");
+    expect(alreadyInert).toHaveAttribute("inert");
+    app.remove();
+    alreadyInert.remove();
+  });
+
+  it("should leave only the top sheet reachable, and unlock the page after the last one closes", () => {
+    const appRoot = document.createElement("div");
+    appRoot.id = "root";
+    document.body.appendChild(appRoot);
+    const form = renderBottomSheet({ children: "Form" });
+    const notice = renderBottomSheet({ children: "Notice" });
+
+    expect(screen.getByText("Form").closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("Notice").closest("[inert]")).toBeNull();
+
+    notice.unmount();
+    expect(screen.getByText("Form").closest("[inert]")).toBeNull();
+    expect(appRoot).toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    form.unmount();
+    expect(appRoot).not.toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("");
+    appRoot.remove();
+  });
+
+  it("should let a toast shown over it be announced", () => {
+    const app = (isSaved: boolean) => (
+      <ToastPrimitive.Provider>
+        {isSaved && <Toast open title="Saved" />}
+        <ToastPrimitive.Viewport />
+      </ToastPrimitive.Provider>
+    );
+    const { container, rerender } = render(app(false));
+    renderBottomSheet();
+    rerender(app(true));
+
+    expect(container).toHaveAttribute("inert");
+    expect(screen.getByRole("status").closest("[inert]")).toBeNull();
+  });
+
+  it("should keep the page locked when the sheet underneath closes first, then give the focus back to the page", () => {
+    const trigger = document.createElement("button");
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const form = renderBottomSheet({
+      children: <button type="button">Show the notice</button>,
+    });
+    screen.getByRole("button", { name: "Show the notice" }).focus();
+    const notice = renderBottomSheet({ children: "Notice" });
+
+    form.unmount();
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(trigger).toHaveAttribute("inert");
+
+    notice.unmount();
+    expect(document.body.style.overflow).toBe("");
+    expect(trigger).not.toHaveAttribute("inert");
+    expect(trigger).toHaveFocus();
+    trigger.remove();
   });
 
   it("should hydrate an initially open sheet without mismatch and restore focus and scroll", async () => {

@@ -21,7 +21,7 @@ export const popoverRecipe = defineSlotRecipe({
       _closed: { animation: "popOut 0.1s ease-in" },
     },
 
-    // Always rendered: the content's right padding keeps text clear of it.
+    // The content's right padding keeps text clear of it.
     close: {
       position: "absolute",
       right: "8px",
@@ -105,10 +105,35 @@ export const popoverRecipe = defineSlotRecipe({
       md: { content: { borderRadius: "radius" } },
       lg: { content: { borderRadius: "radius-lg" } },
     },
+    showCloseButton: { true: {}, false: {} },
   },
+  // Without the close button the right padding is the same as the left one.
+  compoundVariants: [
+    {
+      size: "sm",
+      showCloseButton: false,
+      css: { content: { paddingRight: "12px" } },
+    },
+    {
+      size: "md",
+      showCloseButton: false,
+      css: { content: { paddingRight: "14px" } },
+    },
+    {
+      size: "lg",
+      showCloseButton: false,
+      css: { content: { paddingRight: "16px" } },
+    },
+    {
+      size: "xl",
+      showCloseButton: false,
+      css: { content: { paddingRight: "20px" } },
+    },
+  ],
   defaultVariants: {
     size: "md",
     variant: "primary",
     borderRadius: "md",
+    showCloseButton: true,
   },
 });

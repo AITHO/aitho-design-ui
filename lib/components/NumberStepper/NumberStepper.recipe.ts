@@ -78,6 +78,8 @@ export const numberStepperRecipe = defineSlotRecipe({
       fontVariantNumeric: "tabular-nums",
       color: "text-primary",
       backgroundColor: "transparent",
+      // Under 16px iOS zooms the page when the field takes the focus.
+      "@media (pointer: coarse)": { width: "3.5rem", fontSize: "1rem" },
       padding: 0,
       minWidth: 0,
       transition: "box-shadow 0.15s ease",
