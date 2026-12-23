@@ -39,6 +39,12 @@ export type PopoverProps = PopoverVariantProps &
      * @default true
      */
     arrow?: boolean;
+
+    /** *(optional)*
+     * Whether to show the close button in the corner of the content.
+     * @default true
+     */
+    showCloseButton?: boolean;
   };
 
 /**
@@ -50,6 +56,7 @@ export type PopoverProps = PopoverVariantProps &
  * @param sideOffset - *(optional)* The offset of the popover from the side of the trigger.
  * @param hideWhenDetached - *(optional)* Whether to hide the content when the trigger becomes fully occluded.
  * @param arrow - *(optional)* An optional arrow element to render alongside the popover. This can be used to help visually link the anchor with the content.
+ * @param showCloseButton - *(optional)* Whether to show the close button in the corner of the content.
  * @param children - The content displayed inside the popover.
  * @param open - Controls the open state of the popover (controlled component).
  * @param defaultOpen - Initial open state of the popover (uncontrolled component).
@@ -72,11 +79,12 @@ export const Popover: React.FC<PopoverProps> = ({
   sideOffset = 4,
   hideWhenDetached = true,
   arrow = true,
+  showCloseButton = true,
   variant,
   size,
   borderRadius,
 }) => {
-  const classes = popover({ variant, size, borderRadius });
+  const classes = popover({ variant, size, borderRadius, showCloseButton });
 
   return (
     <PopoverPrimitive.Root
@@ -94,12 +102,14 @@ export const Popover: React.FC<PopoverProps> = ({
         className={`popover-content ${classes.content}`}
       >
         {children}
-        <PopoverPrimitive.Close
-          aria-label="Close"
-          className={`popover-close ${classes.close}`}
-        >
-          <Cross1Icon />
-        </PopoverPrimitive.Close>
+        {showCloseButton && (
+          <PopoverPrimitive.Close
+            aria-label="Close"
+            className={`popover-close ${classes.close}`}
+          >
+            <Cross1Icon />
+          </PopoverPrimitive.Close>
+        )}
         {arrow && (
           <PopoverPrimitive.Arrow
             className={`popover-arrow ${classes.arrow}`}

@@ -34,6 +34,9 @@ const renderMenuContent = (
             disabled={item.disable}
             onClick={!item.disable ? item.onClick : undefined}
           >
+            {item.leftSlot && (
+              <div className={classes.leftSlot}>{item.leftSlot}</div>
+            )}
             {item.text}
             {item.rightSlot && (
               <div className={classes.rightSlot}>{item.rightSlot}</div>

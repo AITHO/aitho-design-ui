@@ -135,8 +135,12 @@ export const bottomSheetRecipe = defineSlotRecipe({
         },
       },
     },
+    inset: {
+      true: { body: { paddingInline: "1.25rem" } },
+    },
   },
   defaultVariants: {
     fullScreen: false,
+    inset: false,
   },
 });
